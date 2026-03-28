@@ -54,17 +54,43 @@ install_jq() {
         MINGW*|MSYS*|CYGWIN*)
             if command -v winget &>/dev/null; then
                 info "Installing jq via winget..."
-                winget install jqlang.jq --accept-source-agreements --accept-package-agreements
-                # winget installs to a path not in Git Bash's PATH, copy to ~/bin
-                JQ_EXE=$(find "$LOCALAPPDATA/Microsoft/WinGet/Packages" -name "jq.exe" 2>/dev/null | head -1)
+                winget install jqlang.jq --accept-source-agreements --accept-package-agreements || true
+                # winget installs to a path not in Git Bash's PATH, so we must copy to ~/bin
+                mkdir -p "$HOME/bin"
+                export PATH="$HOME/bin:$PATH"
+                # Search multiple known locations for jq.exe
+                JQ_EXE=""
+                for search_dir in \
+                    "$LOCALAPPDATA/Microsoft/WinGet/Packages" \
+                    "$LOCALAPPDATA/Microsoft/WinGet/Links" \
+                    "/c/ProgramData/winget/Links" \
+                    "$PROGRAMFILES/jq"; do
+                    [ -d "$search_dir" ] || continue
+                    JQ_EXE=$(find "$search_dir" -name "jq.exe" 2>/dev/null | head -1)
+                    [ -n "$JQ_EXE" ] && break
+                done
                 if [ -n "$JQ_EXE" ]; then
-                    mkdir -p "$HOME/bin"
                     cp "$JQ_EXE" "$HOME/bin/jq.exe"
-                    export PATH="$HOME/bin:$PATH"
                     ok "jq copied to ~/bin/jq.exe"
+                else
+                    warn "Could not find jq.exe after winget install."
+                    warn "Please manually copy jq.exe to ~/bin/:"
+                    warn "  1. Find jq.exe:  find \"\$LOCALAPPDATA/Microsoft/WinGet/Packages\" -name \"jq.exe\""
+                    warn "  2. Copy it:       cp <path-to-jq.exe> ~/bin/jq.exe"
+                    err "jq.exe not found in known install paths. See above for manual fix."
+                fi
+                # Verify jq is now accessible
+                if ! command -v jq &>/dev/null; then
+                    warn "jq installed but not in PATH. Ensure ~/bin is in your PATH."
+                    warn "The statusline script adds ~/bin to PATH automatically, but if you"
+                    warn "need jq elsewhere, add this to your ~/.bashrc:"
+                    warn '  export PATH="$HOME/bin:$PATH"'
                 fi
             else
-                err "Please install jq manually: https://jqlang.github.io/jq/download/"
+                err "winget not found. Please install jq manually:"
+                err "  1. Download from https://jqlang.github.io/jq/download/"
+                err "  2. Copy jq.exe to ~/bin/ (create the folder if needed)"
+                err "  3. Re-run this installer"
             fi
             ;;
         *)
@@ -132,3 +158,12 @@ echo ""
 echo -e "${GREEN}${BOLD}Installation complete!${RESET}"
 echo -e "Restart your Claude Code session to see the new status line."
 echo ""
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        echo -e "${CYAN}Windows note:${RESET} jq.exe has been copied to ~/bin/."
+        echo -e "The statusline script adds ~/bin to PATH automatically."
+        echo -e "If the statusline shows no data after restart, see the README"
+        echo -e "for troubleshooting: ${BOLD}Windows: jq PATH Setup${RESET} section."
+        echo ""
+        ;;
+esac
